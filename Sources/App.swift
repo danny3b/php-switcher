@@ -405,6 +405,7 @@ struct SwitcherView: View {
     @ObservedObject var store = SwitcherStore.shared
     @ObservedObject private var preferences = AppPreferences.shared
     private let accent = Color(red: 0.38, green: 0.34, blue: 0.87)
+    private static let installProgressID = "install-progress"
     var displayed: [PHPInstallation] {
         store.installations.filter { store.showOlder || $0.source == "PHP Switcher" || $0.source == "Dodane ręcznie" || $0.root == store.activeRoot }
     }
@@ -436,9 +437,25 @@ struct SwitcherView: View {
                 }
             }.padding(20).background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 15)).padding(.horizontal, 28)
 
+            ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    SecurityView(store: store).padding(.top, 20)
+                    // Installation can start from the security card or the bottom of the list,
+                    // so progress stays at the top where it is visible without scrolling.
+                    if let version = store.installing {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack {
+                                Text(L("Instalowanie PHP ") + version).fontWeight(.semibold)
+                                Spacer()
+                                Button(L("Anuluj")) { store.cancelInstall() }
+                            }
+                            ProgressView(value: store.progress).tint(accent)
+                            Text(store.progressText).font(.system(size: 12)).foregroundStyle(.secondary)
+                            Button(L("Pokaż dziennik")) { store.showLog() }.buttonStyle(.link).font(.system(size: 11))
+                        }.padding(16).background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+                         .padding(.top, 20).id(Self.installProgressID)
+                    }
+                    SecurityView(store: store).padding(.top, store.installing == nil ? 20 : 0)
                     HStack {
                         Text(L("Zainstalowane")).font(.system(size: 15, weight: .semibold))
                         Text("\(displayed.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
@@ -510,24 +527,17 @@ struct SwitcherView: View {
                         Text(L("Proponowane wersje są już zainstalowane. Kolejną dodasz przez „Inna wersja…”."))
                             .font(.system(size: 12)).foregroundStyle(.secondary)
                     }
-                    if let version = store.installing {
-                        VStack(alignment: .leading, spacing: 9) {
-                            HStack {
-                                Text(L("Instalowanie PHP ") + version).fontWeight(.semibold)
-                                Spacer()
-                                Button(L("Anuluj")) { store.cancelInstall() }
-                            }
-                            ProgressView(value: store.progress).tint(accent)
-                            Text(store.progressText).font(.system(size: 12)).foregroundStyle(.secondary)
-                            Button(L("Pokaż dziennik")) { store.showLog() }.buttonStyle(.link).font(.system(size: 11))
-                        }.padding(16).background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
-                    }
                     if !store.unavailable.isEmpty {
                         DisclosureGroup(L("Nie można uruchomić {0} starszych instalacji", String(describing: store.unavailable.count))) {
                             ForEach(store.unavailable, id: \.self) { Text($0).font(.system(size: 11)).textSelection(.enabled) }
                         }.font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }.padding(.horizontal, 28).padding(.bottom, 22)
+            }
+            .onChange(of: store.installing) { _, version in
+                guard version != nil else { return }
+                withAnimation { scroller.scrollTo(Self.installProgressID, anchor: .top) }
+            }
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {

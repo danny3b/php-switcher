@@ -133,6 +133,8 @@ final class PHPManager: Sendable {
         self.home = home; self.mamp = mamp; self.brews = brews
     }
 
+    static let inspectionTimeout: TimeInterval = 60
+
     static func isValidVersion(_ value: String) -> Bool {
         value.range(of: #"^8\.(3|4|5)\.\d{1,3}$"#, options: .regularExpression) != nil
     }
@@ -151,7 +153,10 @@ final class PHPManager: Sendable {
         guard fm.isExecutableFile(atPath: binary.path), !fm.fileExists(atPath: resolved.appendingPathComponent(".installing").path) else {
             throw SwitcherError(message: L("To nie jest gotowa instalacja PHP: {0}", String(describing: resolved.path)))
         }
-        let result = try Command.run(binary, (configured ? [] : ["-n"]) + ["-r", "echo '\nPHP_SWITCHER_VERSION=',PHP_VERSION;"])
+        // The first launch after a restart can wait for macOS to scan a large unsigned
+        // binary, so a short limit would hide a working installation from the list.
+        let result = try Command.run(binary, (configured ? [] : ["-n"]) + ["-r", "echo '\nPHP_SWITCHER_VERSION=',PHP_VERSION;"],
+                                     timeout: Self.inspectionTimeout)
         guard result.status == 0,
               let marker = result.output.range(of: "PHP_SWITCHER_VERSION=", options: .backwards) else {
             throw SwitcherError(message: L("Nie można uruchomić PHP w {0}. {1}", String(describing: resolved.path), String(describing: result.error.prefix(300))))
